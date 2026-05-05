@@ -78,20 +78,45 @@ loadGpaForOffer — updating UI on Dispatchers.Main
 Al aplicar a una oferta con el toggle de calendario activado, se lanzan dos operaciones en paralelo: el POST al backend y el insert al calendario del dispositivo. Ninguna espera a la otra. Cuando ambas terminan, se actualiza la UI en el hilo Main.
 
 ### ¿Cómo se hizo?
-- **Coroutine 1:** `async(Dispatchers.IO)` → POST `/applications` al backend (red)
-- **Coroutine 2:** `async(Dispatchers.IO)` → `CalendarContract` insert (I/O de dispositivo)
-- **Coroutine 3:** `withContext(Dispatchers.Main)` → actualiza `StateFlow` en UI
-- Los dos `async` corren en **paralelo** — se sincronizan con `.await()`
+- **Corrutina con un dispatcher (5 pts):** `viewModelScope.launch(Dispatchers.IO)` en `loadGpaForOffer()` — una sola coroutine en IO que fetch el GPA del backend y actualiza el estado
+- **Múltiples corrutinas con I/O (10 pts):** dos `async(Dispatchers.IO)` corriendo en paralelo en `applyAndSyncCalendar()` — uno hace el POST al backend, el otro hace el insert via `CalendarContract`. Ninguno espera al otro
+- **Una I/O y una en Main (10 pts):** `withContext(Dispatchers.Main)` al finalizar los dos async — actualiza el `StateFlow` en el hilo principal para que Compose pueda leer el nuevo estado
+- Los dos `async` se sincronizan con `.await()` antes de pasar al Main
 - Cada `async` tiene su propio `try/catch` — si el backend falla, el calendario igual funciona
 
-### Código — buscar en Android Studio
+Exacto, quedaría así:
+markdown### Código — buscar en Android Studio
+
+#### Corrutina con un dispatcher (5 pts)
 ```
-Isabella — Sprint 3: Multi-threading — 3 Dispatchers en paralelo
+Isabella — Sprint 3: Multi-threading — Coroutine 1: Dispatchers.IO (network)
+Archivo: ui/home/OfferDetailViewModel.kt → loadGpaForOffer()
+```
+
+```kotlin
+private fun loadGpaForOffer(offerId: String) {
+    viewModelScope.launch(Dispatchers.IO) {
+        Log.d("GOATLY_BQ", "loadGpaForOffer — fetching GPA data on Dispatchers.IO for offerId=$offerId")
+        try {
+            val offerIdInt = offerId.toIntOrNull() ?: return@launch
+            val gpaData = RetrofitClient.api.getGpaByOffer()
+            val offerGpa = gpaData.find { it.offerId == offerIdInt }
+            // continúa en Coroutine 3 →
+        } catch (e: Exception) {
+            Log.e("GOATLY_BQ", "loadGpaForOffer — failed: ${e.message}")
+        }
+    }
+}
+```
+
+#### Múltiples corrutinas con I/O (10 pts)
+```
+Isabella — Sprint 3: Multi-threading — Coroutine 1 y 2: Dispatchers.IO paralelo
 Archivo: ui/home/OfferDetailViewModel.kt → applyAndSyncCalendar()
 ```
 
 ```kotlin
-// Isabella — Sprint 3: Multi-threading — Coroutine 1: Dispatchers.IO (network)
+// Coroutine 1 — backend POST
 Log.d("GOATLY_MT", "applyAndSyncCalendar — launching backend POST on Dispatchers.IO")
 val backendJob = async(Dispatchers.IO) {
     try {
@@ -99,36 +124,53 @@ val backendJob = async(Dispatchers.IO) {
         Log.d("GOATLY_MT", "applyAndSyncCalendar — backend POST success on Dispatchers.IO")
         true
     } catch (e: Exception) {
-        Log.e("GOATLY_MT", "applyAndSyncCalendar — backend POST failed on Dispatchers.IO: ${e.message}")
+        Log.e("GOATLY_MT", "applyAndSyncCalendar — backend POST failed: ${e.message}")
         false
     }
 }
 
-// Isabella — Sprint 3: Multi-threading — Coroutine 2: Dispatchers.IO (calendar I/O)
+// Coroutine 2 — calendar insert (corre en paralelo con Coroutine 1)
 Log.d("GOATLY_MT", "applyAndSyncCalendar — launching calendar insert on Dispatchers.IO (parallel)")
 val calendarJob = async(Dispatchers.IO) {
     try {
         if (addToCalendar) {
             val result = CalendarSyncManager.addOfferToCalendar(...)
-            Log.d("GOATLY_MT", "applyAndSyncCalendar — calendar insert on Dispatchers.IO result=$result")
+            Log.d("GOATLY_MT", "applyAndSyncCalendar — calendar insert result=$result")
             result
         } else false
     } catch (e: Exception) {
-        Log.e("GOATLY_MT", "applyAndSyncCalendar — calendar insert failed on Dispatchers.IO: ${e.message}")
+        Log.e("GOATLY_MT", "applyAndSyncCalendar — calendar insert failed: ${e.message}")
         false
     }
 }
 
 val backendSuccess = backendJob.await()
 val calendarSuccess = calendarJob.await()
-
-// Isabella — Sprint 3: Multi-threading — Coroutine 3: Dispatchers.Main (UI update)
-Log.d("GOATLY_MT", "applyAndSyncCalendar — updating UI on Dispatchers.Main — backend=$backendSuccess calendar=$calendarSuccess")
-withContext(Dispatchers.Main) {
-    // actualiza _state
-}
 ```
 
+#### Una I/O y una en Main (10 pts)
+```
+Isabella — Sprint 3: Multi-threading — Coroutine 3: Dispatchers.Main
+Archivo: ui/home/OfferDetailViewModel.kt → applyAndSyncCalendar()
+```
+
+```kotlin
+// Coroutine 3 — UI update en Main
+Log.d("GOATLY_MT", "applyAndSyncCalendar — updating UI on Dispatchers.Main — backend=$backendSuccess calendar=$calendarSuccess")
+withContext(Dispatchers.Main) {
+    if (backendSuccess) {
+        _state.value = _state.value.copy(
+            hasApplied = true,
+            isAddedToCalendar = addToCalendar && calendarSuccess,
+            isCalendarPending = addToCalendar && !calendarSuccess
+        )
+        onSuccess()
+    } else {
+        onSuccess()
+        _error.value = "No hay conexión a internet. Intenta de nuevo cuando tengas red."
+    }
+}
+```
 ### ¿Cómo demostrarlo?
 1. Aplicar a una oferta con el toggle de calendario activado
 2. Filtrar Logcat por `GOATLY_MT`:
@@ -161,7 +203,7 @@ Tres mecanismos de almacenamiento local: Room para persistir ofertas de forma re
 
 ### ¿Cómo se hizo?
 
-**Room relacional (10 pts)**
+**Room Local relacional (10 pts)**
 - `GoatlyDatabase` — Singleton Room database con `@Database`
 - `OfferDao` — DAO con `insertAll` (REPLACE), `getAll`, `getById`, `clearAll`, `count`
 - `OfferEntity` — entidad con `id`, `title`, `category`, `valueCop`, `dateTimeMillis`, `durationHours`, `isOnSite`, `lat`, `lng`
@@ -397,19 +439,19 @@ LRU single get — cache hit for offer id=X (moved to MRU position)
 ## 6. RESUMEN
 
 ### BQ12
-> *"Implementé BQ12 Type 2 — GPA promedio de aplicantes por oferta. Es visible en OfferDetailScreen como card COMPETENCIA, consumiendo GET /analytics/gpa-by-offer via Retrofit en Dispatchers.IO con actualización en Dispatchers.Main."*
+> *Implementé BQ12 Type 2 — GPA promedio de aplicantes por oferta. Es visible en OfferDetailScreen como card COMPETENCIA, consumiendo GET /analytics/gpa-by-offer via Retrofit en Dispatchers.IO con actualización en Dispatchers.Main.*
 
 ### Multi-threading
-> *"Usé tres dispatchers: dos async en Dispatchers.IO corriendo en paralelo — uno para el POST al backend y otro para el insert via CalendarContract — y withContext en Dispatchers.Main para actualizar el StateFlow. Categoría máxima Kotlin."*
+> *Usé tres dispatchers: dos async en Dispatchers.IO corriendo en paralelo — uno para el POST al backend y otro para el insert via CalendarContract — y withContext en Dispatchers.Main para actualizar el StateFlow. Categoría máxima Kotlin.*
 
 ### Local Storage
-> *"Room relacional con GoatlyDatabase, OfferDao y OfferEntity para persistir las 81 ofertas entre sesiones. SharedPreferences en dos usos: TokenManager para perfil offline y CalendarSyncManager para la cola de eventos pendientes."*
+> *Room relacional con GoatlyDatabase, OfferDao y OfferEntity para persistir las 81 ofertas entre sesiones. SharedPreferences en dos usos: TokenManager para perfil offline y CalendarSyncManager para la cola de eventos pendientes.*
 
 ### Eventual Connectivity
-> *"Cuatro niveles de fallback en ApiOfferRepository: LRU fresco, red, cache stale, Room. Más session restore offline en AuthViewModel que usa el perfil de SharedPreferences en vez de forzar re-login. Vista protegida en login sin red."*
+> *Cuatro niveles de fallback en ApiOfferRepository: LRU fresco, red, cache stale, Room. Más session restore offline en AuthViewModel que usa el perfil de SharedPreferences en vez de forzar re-login. Vista protegida en login sin red.*
 
 ### Caching
-> *"LRU cache Singleton con LinkedHashMap de accessOrder=true, capacidad 100, TTL de 5 minutos por entrada. El LRU evicta por recencia de acceso, el TTL evicta por frescura — dos mecanismos independientes implementados en OfferCache.kt."*
+> *LRU cache Singleton con LinkedHashMap de accessOrder=true, capacidad 100, TTL de 5 minutos por entrada. El LRU evicta por recencia de acceso, el TTL evicta por frescura — dos mecanismos independientes implementados en OfferCache.kt.*
 
 ---
 
