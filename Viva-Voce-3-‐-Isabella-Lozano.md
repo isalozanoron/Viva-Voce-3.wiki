@@ -358,30 +358,26 @@ updating UI on Dispatchers.Main — backend=false calendar=true
 
 ## 5. Caching — LRU OfferCache
 
-
 ### ¿Qué se hizo?
-LRU cache Singleton para ofertas. Gestiona dos dimensiones independientes: recencia de acceso (LRU) y frescura de datos (TTL de 5 minutos). Capacidad máxima de 100 entradas.
+Se implementó un LRU cache Singleton para ofertas usando `LinkedHashMap` con `accessOrder=true`. El objetivo es evitar llamadas innecesarias a la red cuando el usuario navega entre pantallas — si las ofertas se cargaron hace menos de 5 minutos, se sirven directo desde memoria sin tocar el backend. El cache gestiona dos dimensiones independientes: recencia de acceso (LRU) que evicta las ofertas menos consultadas cuando se supera la capacidad, y frescura de datos (TTL de 5 minutos) que determina si los datos son válidos para mostrar. Capacidad máxima de 100 entradas.
 
 ### ¿Cómo se hizo?
 
-**Los 3 parámetros del constructor**
-```kotlin
-LinkedHashMap<String, Pair<OfferModel, Long>>(16, 0.75f, true)
-// 16     → initialCapacity: tamaño inicial del mapa
-// 0.75f  → loadFactor: se rehashea cuando está al 75% de capacidad
-// true   → accessOrder: cada get() mueve la entrada al final (MRU)
-//          false sería insertionOrder (FIFO, no LRU)
-```
+#### Los 3 parámetros del constructor
+- `16` → `initialCapacity`: tamaño inicial del mapa interno
+- `0.75f` → `loadFactor`: el mapa se rehashea cuando está al 75% de capacidad
+- `true` → `accessOrder`: cada `get()` mueve la entrada accedida al final (posición MRU). Con `false` sería `insertionOrder` (FIFO, no LRU)
 
-**Evicción automática**
+#### Evicción automática por capacidad (LRU)
 - `removeEldestEntry()` se evalúa en cada `put()`
-- Retorna `true` cuando `size > MAX_SIZE (100)` → evicta la entrada del frente
-- La entrada del frente es la **menos recientemente accedida** (LRU)
+- Retorna `true` cuando `size > MAX_SIZE (100)` → evicta automáticamente la entrada del frente
+- La entrada del frente es siempre la **menos recientemente accedida**
 
-**TTL independiente del LRU**
+#### Expiración por frescura (TTL)
 - Cada entrada guarda un timestamp: `Pair<OfferModel, Long>`
-- `getAll()` filtra entradas con `age < 5 min` → solo datos frescos
-- `getAllStale()` retorna todas sin filtro → para fallback offline (nivel 3)
+- `getAll()` filtra entradas con `age < 5 min` → solo datos frescos para nivel 1 del fallback
+- `getAllStale()` retorna todas sin filtro → para nivel 3 del fallback cuando la red falla
+
 
 ### Código — buscar en Android Studio
 ```
