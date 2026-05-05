@@ -5,12 +5,12 @@
 
 <h2>Tabla de contenidos</h2>
 <ol>
-<li><a href="https://claude.ai/chat/a177d90b-de75-4442-92a7-6e956894e3a2#1-bq12--average-gpa-of-applicants">BQ12 — Average GPA of Applicants</a></li>
-<li><a href="https://claude.ai/chat/a177d90b-de75-4442-92a7-6e956894e3a2#2-multi-threading--3-dispatchers-en-paralelo">Multi-threading — 3 Dispatchers en Paralelo</a></li>
-<li><a href="https://claude.ai/chat/a177d90b-de75-4442-92a7-6e956894e3a2#3-local-storage--room--sharedpreferences">Local Storage — Room + SharedPreferences</a></li>
-<li><a href="https://claude.ai/chat/a177d90b-de75-4442-92a7-6e956894e3a2#4-eventual-connectivity--4-niveles-de-fallback">Eventual Connectivity — 4 Niveles de Fallback</a></li>
-<li><a href="https://claude.ai/chat/a177d90b-de75-4442-92a7-6e956894e3a2#5-caching--lru-offercache">Caching — LRU OfferCache</a></li>
-<li><a href="https://claude.ai/chat/a177d90b-de75-4442-92a7-6e956894e3a2#6-minuto-inicial--gui%C3%B3n-por-columna">Resumen</a></li>
+<li><a>BQ12 — Average GPA of Applicants</a></li>
+<li><a>Multi-threading — 3 Dispatchers en Paralelo</a></li>
+<li><a>Local Storage — Room + SharedPreferences</a></li>
+<li><a>Eventual Connectivity — 4 Niveles de Fallback</a></li>
+<li><a>Caching — LRU OfferCache</a></li>
+<li><a>Resumen</a></li>
 </ol>
 <hr>
 
