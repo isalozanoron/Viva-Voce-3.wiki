@@ -3,18 +3,6 @@
 <!--StartFragment--><html><head></head><body><h1>Sprint 3 — Guía de Sustentación</h1>
 <hr>
 
-<h2>Tabla de contenidos</h2>
-<ol>
-<li><a>BQ12 — Average GPA of Applicants</a></li>
-<li><a>Multi-threading — 3 Dispatchers en Paralelo</a></li>
-<li><a>Local Storage — Room + SharedPreferences</a></li>
-<li><a>Eventual Connectivity — 4 Niveles de Fallback</a></li>
-<li><a>Caching — LRU OfferCache</a></li>
-<li><a>Resumen</a></li>
-</ol>
-<hr>
-
-
 
 ## 1. BQ12 — Average GPA of Applicants
 
