@@ -190,25 +190,25 @@ applyAndSyncCalendar — updating UI on Dispatchers.Main — backend=false calen
 
 ## 3. Local Storage — Room + SharedPreferences
 
-
 ### ¿Qué se hizo?
-Tres mecanismos de almacenamiento local: Room para persistir ofertas de forma relacional entre sesiones, y SharedPreferences en dos usos: perfil del usuario para session restore offline, y cola de eventos de calendario pendientes.
+Se implementaron tres mecanismos de almacenamiento local para garantizar que la app funcione sin red. Room persiste las ofertas en una base de datos relacional que sobrevive reinicios de la app. SharedPreferences se usa en dos contextos independientes: guardar el perfil del usuario para no forzar re-login sin red, y guardar una cola de eventos de calendario pendientes que se sincronizan cuando vuelve la conexión.
 
 ### ¿Cómo se hizo?
 
-**Room Local relacional (10 pts)**
-- `GoatlyDatabase` — Singleton Room database con `@Database`
-- `OfferDao` — DAO con `insertAll` (REPLACE), `getAll`, `getById`, `clearAll`, `count`
-- `OfferEntity` — entidad con `id`, `title`, `category`, `valueCop`, `dateTimeMillis`, `durationHours`, `isOnSite`, `lat`, `lng`
-- Cada fetch exitoso de red llama `offerDao().insertAll()` — persiste entre reinicios de app
+#### BD Local Relacional — Room (10 pts)
+- `GoatlyDatabase` — Singleton Room database anotado con `@Database`. Una sola instancia compartida en toda la app via `getInstance(context)`
+- `OfferEntity` — entidad que mapea cada oferta con los campos: `id`, `title`, `category`, `valueCop`, `dateTimeMillis`, `durationHours`, `isOnSite`, `lat`, `lng`
+- `OfferDao` — DAO con `insertAll` usando `OnConflictStrategy.REPLACE` para actualizar sin duplicar, más `getAll`, `getById`, `clearAll` y `count`
+- Cada fetch exitoso de red llama `offerDao().insertAll()` — las ofertas persisten entre reinicios sin necesidad de red
 
-**SharedPreferences — perfil offline (5 pts)**
-- `TokenManager.saveUserProfile()` guarda: `name`, `email`, `major`, `role`, `language`, `isDarkMode`
-- Se escribe en login y registro, se lee en `restoreSession()` cuando la red falla
+#### SharedPreferences — perfil offline (5 pts)
+- `TokenManager.saveUserProfile()` guarda `name`, `email`, `major`, `role`, `language`, `isDarkMode` en SharedPreferences
+- Se escribe al hacer login o registro, se lee en `restoreSession()` cuando la red falla — el estudiante no pierde sesión por falta de conexión
 
-**SharedPreferences — cola calendario (5 pts)**
-- `CalendarSyncManager` serializa eventos pendientes como JSON en `pending_calendar_events`
-- `syncPendingEvents()` los procesa cuando vuelve la red
+#### SharedPreferences — cola calendario (5 pts)
+- `CalendarSyncManager` serializa los eventos de calendario pendientes como JSON bajo la clave `pending_calendar_events` en SharedPreferences
+- Si no hay red al agregar una oferta al calendario, el evento queda en cola. `syncPendingEvents()` los procesa automáticamente cuando vuelve la conexión
+
 
 ### Código — buscar en Android Studio
 ```
