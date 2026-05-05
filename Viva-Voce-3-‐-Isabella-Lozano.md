@@ -8,6 +8,9 @@
 
 
 ### ¿Qué se hizo?
+
+What is the average GPA of students who have applied to this offer?
+
 BQ12 es Type 2 — la respuesta es visible directamente en la UI. El estudiante puede ver el GPA promedio de quienes ya aplicaron a una oferta para evaluar su competitividad antes de postularse. Solo aparece cuando hay aplicantes con GPA registrado.
 
 ### ¿Cómo se hizo?
