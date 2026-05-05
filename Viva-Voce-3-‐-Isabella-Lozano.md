@@ -10,7 +10,7 @@
 <li><a href="https://claude.ai/chat/a177d90b-de75-4442-92a7-6e956894e3a2#3-local-storage--room--sharedpreferences">Local Storage — Room + SharedPreferences</a></li>
 <li><a href="https://claude.ai/chat/a177d90b-de75-4442-92a7-6e956894e3a2#4-eventual-connectivity--4-niveles-de-fallback">Eventual Connectivity — 4 Niveles de Fallback</a></li>
 <li><a href="https://claude.ai/chat/a177d90b-de75-4442-92a7-6e956894e3a2#5-caching--lru-offercache">Caching — LRU OfferCache</a></li>
-<li><a href="https://claude.ai/chat/a177d90b-de75-4442-92a7-6e956894e3a2#6-minuto-inicial--gui%C3%B3n-por-columna">Minuto Inicial — Guión por Columna</a></li>
+<li><a href="https://claude.ai/chat/a177d90b-de75-4442-92a7-6e956894e3a2#6-minuto-inicial--gui%C3%B3n-por-columna">Resumen</a></li>
 </ol>
 <hr>
 
