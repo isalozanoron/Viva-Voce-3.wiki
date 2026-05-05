@@ -69,14 +69,11 @@ loadGpaForOffer — updating UI on Dispatchers.Main
 Al aplicar a una oferta con el toggle de calendario activado, se lanzan dos operaciones en paralelo: el POST al backend y el insert al calendario del dispositivo. Ninguna espera a la otra. Cuando ambas terminan, se actualiza la UI en el hilo Main.
 
 ### ¿Cómo se hizo?
-- **Corrutina con un dispatcher (5 pts):** `viewModelScope.launch(Dispatchers.IO)` en `loadGpaForOffer()` — una sola coroutine en IO que fetch el GPA del backend y actualiza el estado
-- **Múltiples corrutinas con I/O (10 pts):** dos `async(Dispatchers.IO)` corriendo en paralelo en `applyAndSyncCalendar()` — uno hace el POST al backend, el otro hace el insert via `CalendarContract`. Ninguno espera al otro
-- **Una I/O y una en Main (10 pts):** `withContext(Dispatchers.Main)` al finalizar los dos async — actualiza el `StateFlow` en el hilo principal para que Compose pueda leer el nuevo estado
-- Los dos `async` se sincronizan con `.await()` antes de pasar al Main
-- Cada `async` tiene su propio `try/catch` — si el backend falla, el calendario igual funciona
+- **Corrutina con un dispatcher (5 pts):** Corrutina con un dispatcher (5 pts): viewModelScope.launch(Dispatchers.IO) en loadGpaForOffer() — una sola coroutine en IO que fetchea el GPA del backend y actualiza el estado
+- **Múltiples corrutinas con I/O (10 pts):** dos async(Dispatchers.IO) corriendo en paralelo en applyAndSyncCalendar() — uno hace el POST al backend, el otro hace el insert via CalendarContract. Ninguno espera al otro
+- **Una I/O y una en Main (10 pts):** withContext(Dispatchers.Main) al finalizar los dos async — actualiza el StateFlow en el hilo principal para que Compose pueda leer el nuevo estado
 
-Exacto, quedaría así:
-### Código — buscar en Android Studio
+### Código — buscar en Android Studioo
 
 #### Corrutina con un dispatcher (5 pts)
 ```
@@ -85,14 +82,19 @@ Archivo: ui/home/OfferDetailViewModel.kt → loadGpaForOffer()
 ```
 
 ```kotlin
+
 private fun loadGpaForOffer(offerId: String) {
     viewModelScope.launch(Dispatchers.IO) {
-        Log.d("GOATLY_BQ", "loadGpaForOffer — fetching GPA data on Dispatchers.IO for offerId=$offerId")
         try {
             val offerIdInt = offerId.toIntOrNull() ?: return@launch
             val gpaData = RetrofitClient.api.getGpaByOffer()
             val offerGpa = gpaData.find { it.offerId == offerIdInt }
-            // continúa en Coroutine 3 →
+            withContext(Dispatchers.Main) {
+                _state.value = _state.value.copy(
+                    avgGpa = offerGpa?.averageGpa,
+                    totalApplicants = offerGpa?.totalApplicants ?: 0
+                )
+            }
         } catch (e: Exception) {
             Log.e("GOATLY_BQ", "loadGpaForOffer — failed: ${e.message}")
         }
@@ -107,8 +109,8 @@ Archivo: ui/home/OfferDetailViewModel.kt → applyAndSyncCalendar()
 ```
 
 ```kotlin
+
 // Coroutine 1 — backend POST
-Log.d("GOATLY_MT", "applyAndSyncCalendar — launching backend POST on Dispatchers.IO")
 val backendJob = async(Dispatchers.IO) {
     try {
         RetrofitClient.api.applyToOffer("Bearer $token", request)
@@ -121,7 +123,6 @@ val backendJob = async(Dispatchers.IO) {
 }
 
 // Coroutine 2 — calendar insert (corre en paralelo con Coroutine 1)
-Log.d("GOATLY_MT", "applyAndSyncCalendar — launching calendar insert on Dispatchers.IO (parallel)")
 val calendarJob = async(Dispatchers.IO) {
     try {
         if (addToCalendar) {
@@ -137,6 +138,7 @@ val calendarJob = async(Dispatchers.IO) {
 
 val backendSuccess = backendJob.await()
 val calendarSuccess = calendarJob.await()
+
 ```
 
 #### Una I/O y una en Main (10 pts)
