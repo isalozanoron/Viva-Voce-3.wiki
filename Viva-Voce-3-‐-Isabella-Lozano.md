@@ -76,7 +76,7 @@ Al aplicar a una oferta con el toggle de calendario activado, se lanzan dos oper
 - Cada `async` tiene su propio `try/catch` — si el backend falla, el calendario igual funciona
 
 Exacto, quedaría así:
-markdown### Código — buscar en Android Studio
+### Código — buscar en Android Studio
 
 #### Corrutina con un dispatcher (5 pts)
 ```
