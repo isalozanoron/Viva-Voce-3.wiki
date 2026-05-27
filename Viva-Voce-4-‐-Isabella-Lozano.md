@@ -2,20 +2,21 @@
 
 ---
 
+
 ## 1. BQ19 — Historial de estados de aplicaciones
 
 ### ¿Qué se hizo?
 
 **Pregunta:** What is the history of my application statuses over time?
 
-BQ19 es Type 2 — la respuesta es visible directamente en la UI. El estudiante puede ver un bar chart agrupado por fecha mostrando cuántas inscripciones, aplicaciones aceptadas y rechazadas tuvo en cada día. Aparece en `ApplicationHistoryScreen` con un summary card arriba con totales globales.
+BQ19 es Type 2 — la respuesta es visible directamente en la UI. El estudiante puede ver en qué días aplicó a ofertas y cuántas de esas aplicaciones fueron aceptadas o rechazadas, todo en un gráfico de barras agrupado por fecha. La pantalla también muestra un resumen arriba con los totales generales.
 
 ### ¿Cómo se hizo?
-- Datos desde `GET /applications/my` (endpoint existente) — sin nuevo endpoint backend
-- `ApplicationsViewModel` ya carga los datos con `async(Dispatchers.IO)` — `ApplicationHistoryScreen` los reutiliza directamente
-- Agrupación por fecha usando `SimpleDateFormat` (compatible con minSdk 24)
-- Bar chart dibujado con Canvas de Compose — sin librerías externas
-- EVC: sirve datos de Room via `ApplicationsViewModel.isOffline` con banner WifiOff
+- Los datos vienen del mismo endpoint que ya usaba la app: `GET /applications/my` — no se necesitó crear nada nuevo en el backend
+- La pantalla reutiliza los datos que `ApplicationsViewModel` ya tiene cargados en memoria — no hay una llamada de red adicional
+- Las fechas se agrupan usando `SimpleDateFormat` porque es compatible con versiones Android desde API 24
+- El gráfico se dibuja directamente con Canvas de Compose — sin instalar ninguna librería extra
+- Si no hay internet, la pantalla muestra los datos que Room tiene guardados y un aviso de "sin conexión"
 
 ### Código — buscar en Android Studio
 
@@ -48,21 +49,21 @@ val chartData: List<DayStats> = remember(applications) {
 
 ### ¿Cómo demostrarlo?
 1. Ir a `StudentProfileScreen` → botón "Historial"
-2. Mostrar el bar chart con 3 barras por fecha: amarilla (inscripciones), verde (aceptadas), roja (rechazadas)
-3. Mostrar el summary card arriba con totales
-4. Activar modo avión y volver a abrir — debe aparecer el banner WifiOff con datos de Room
+2. Mostrar el gráfico de barras — cada fecha tiene 3 barras: amarilla (cuántas aplicaciones se enviaron ese día), verde (aceptadas), roja (rechazadas)
+3. Mostrar el resumen arriba con los totales globales
+4. Activar modo avión y volver a abrir — debe aparecer el aviso de sin conexión y el gráfico con los datos que Room tiene guardados
 
 ---
 
-## 2. Multi-threading — 2 Dispatchers en Paralelo (PaymentDocumentsScreen)
+## 2. Multi-threading — 2 tareas en paralelo al guardar documentos
 
 ### ¿Qué se hizo?
-Al guardar documentos en `PaymentDocumentsScreen`, se lanzan dos operaciones en paralelo: subir los archivos (RUT + cédula) al backend y persistir el texto (Daviplata + teléfono) en Room. Ninguna espera a la otra. Cuando ambas terminan, se actualiza la UI en el hilo Main.
+Cuando el estudiante toca "Guardar" en `PaymentDocumentsScreen`, la app hace dos cosas al mismo tiempo sin que una espere a la otra: sube los archivos (RUT y cédula) al backend, y guarda el texto (Daviplata y teléfono) en la base de datos local. Cuando ambas terminan, actualiza lo que ve el usuario en pantalla.
 
 ### ¿Cómo se hizo?
-- **Corrutina con un dispatcher (5 pts):** `viewModelScope.launch(Dispatchers.IO)` — el ViewModel ya usa IO para cargar datos del perfil de pago
-- **Múltiples corrutinas con I/O (10 pts):** dos `async(Dispatchers.IO)` corriendo en paralelo en `savePaymentDocuments()` — Coroutine 1 sube archivos al backend, Coroutine 2 persiste texto en Room. Ninguna espera a la otra. Tiempo total = max(t_upload, t_room) en vez de t_upload + t_room
-- **Una I/O y una en Main (10 pts):** `withContext(Dispatchers.Main)` al finalizar ambos async — actualiza el StateFlow en el hilo principal para que Compose reaccione
+- **Una sola tarea en hilo de fondo (5 pts):** cuando la pantalla carga, usa `viewModelScope.launch(Dispatchers.IO)` para leer los datos del perfil de pago desde Room sin bloquear la pantalla
+- **Dos tareas en paralelo en hilo de fondo (10 pts):** al guardar, se usan dos `async(Dispatchers.IO)` que corren al mismo tiempo — la Coroutine 1 sube los archivos al backend via Supabase Storage, la Coroutine 2 escribe en Room. Ninguna espera a la otra, entonces el tiempo total es el de la operación más lenta, no la suma de las dos
+- **Actualización de pantalla en el hilo principal (10 pts):** cuando las dos tareas terminan, `withContext(Dispatchers.Main)` actualiza el StateFlow en el hilo principal para que Compose muestre el resultado al usuario
 
 ### Código — buscar en Android Studio
 
@@ -113,7 +114,7 @@ Coroutine 2 DONE: text saved to Room
 Coroutine 1 DONE
 ```
 
-4. Para demostrar paralelo — ambas corrutinas aparecen en Logcat sin esperar una a la otra
+4. La clave es que las dos líneas START aparecen seguidas — eso demuestra que corren en paralelo sin esperar una a la otra
 
 5. Apagar internet y guardar — filtrar `GOATLY_EVC`:
 
@@ -122,25 +123,25 @@ Coroutine 1 — RUT upload PENDING (no network)
 Coroutine 2 DONE: text saved to Room
 ```
 
-> **Clave:** El texto siempre se guarda en Room aunque el backend falle — las dos `async` son completamente independientes.
+> **Clave:** El texto se guarda en Room aunque el backend no esté disponible — las dos tareas son completamente independientes.
 
 ---
 
-## 3. Local Storage — Room (PaymentInfoEntity) + DataStore
+## 3. Local Storage — nueva tabla Room para datos de pago
 
 ### ¿Qué se hizo?
-Se implementó una nueva tabla Room `payment_info` que persiste los datos de pago del estudiante entre sesiones. Los campos de texto (Daviplata, teléfono) se guardan siempre en Room, incluso sin red. Las URLs de documentos se actualizan cuando el upload es exitoso.
+Se creó una nueva tabla en la base de datos local de la app para guardar los datos de pago del estudiante entre sesiones. El número de cuenta Daviplata y el teléfono siempre se guardan localmente, incluso si no hay internet. Las URLs de los documentos subidos se guardan también cuando el upload tiene éxito.
 
 ### ¿Cómo se hizo?
 
-#### BD Local Relacional — Room (nueva tabla Sprint 4)
-- `PaymentInfoEntity` — entidad nueva en `GoatlyDatabase` (v2) con campos: `userId`, `daviplata`, `phone`, `rutUrl`, `cedulaUrl`, `pendingUploadRut`, `pendingUploadCedula`, `updatedAt`
-- `PaymentInfoDao` — DAO con `insertOrReplace`, `getByUserId`, `updateRutUrl`, `markRutPending`
-- `GoatlyDatabase` migración v1→v2: `MIGRATION_1_2` agrega la tabla `payment_info`
-- Cada guardado exitoso llama `paymentInfoDao().insertOrReplace()` con `OnConflictStrategy.REPLACE`
+#### Base de datos relacional nueva — tabla `payment_info` (Room)
+- `PaymentInfoEntity` — la entidad nueva que define las columnas de la tabla: userId, daviplata, phone, rutUrl, cedulaUrl, y dos flags que indican si hay una subida pendiente (pendingUploadRut, pendingUploadCedula)
+- `PaymentInfoDao` — el objeto que define qué operaciones se pueden hacer sobre esa tabla: insertar, leer por userId, actualizar la URL del RUT, marcar un upload como pendiente
+- La base de datos pasó de versión 1 a versión 2 — la migración `MIGRATION_1_2` crea la tabla nueva sin borrar los datos que ya existían
+- Cada vez que el usuario guarda, se llama `insertOrReplace` que actualiza si ya existía un registro o crea uno nuevo
 
-#### SharedPreferences — JWT + cola de calendario (heredado de Sprint 3)
-- Ya existía desde Sprint 3 — se mantiene para session restore y cola de eventos de calendario
+#### SharedPreferences (heredado de Sprint 3)
+- Sigue usándose para guardar el JWT y la cola de eventos de calendario pendientes — no cambió en Sprint 4
 
 ### Código — buscar en Android Studio
 
@@ -172,8 +173,8 @@ val MIGRATION_1_2 = object : Migration(1, 2) {
         database.execSQL("""
             CREATE TABLE IF NOT EXISTS payment_info (
                 userId INTEGER NOT NULL PRIMARY KEY,
-                daviplata TEXT NOT NULL DEFAULT '',
-                phone TEXT NOT NULL DEFAULT '',
+                daviplata TEXT NOT NULL DEFAULT \'\',
+                phone TEXT NOT NULL DEFAULT \'\',
                 rutUrl TEXT,
                 cedulaUrl TEXT,
                 pendingUploadRut INTEGER NOT NULL DEFAULT 0,
@@ -193,29 +194,29 @@ Coroutine 2 START: saving text to Room userId=X
 Coroutine 2 DONE: text saved to Room
 ```
 
-2. Apagar internet, cerrar y reabrir `PaymentDocumentsScreen` — los campos de texto deben seguir ahí (cargados desde Room)
-3. Mostrar `PaymentInfoEntity.kt`, `PaymentInfoDao.kt`, `GoatlyDatabase.kt` con la migración v1→v2
+2. Apagar internet, cerrar y reabrir `PaymentDocumentsScreen` — los campos de texto deben seguir ahí porque se cargan desde Room
+3. Mostrar los archivos `PaymentInfoEntity.kt`, `PaymentInfoDao.kt`, y la migración en `GoatlyDatabase.kt`
 
 ---
 
-## 4. Eventual Connectivity — PaymentDocumentsScreen + ApplicationHistoryScreen
+## 4. Eventual Connectivity — documentos y historial funcionan sin red
 
 ### ¿Qué se hizo?
-Ambas pantallas nuevas tienen EVC completo. `PaymentDocumentsScreen` siempre persiste el texto en Room y marca los archivos como `PENDING_UPLOAD` cuando no hay red. `ApplicationHistoryScreen` sirve datos de Room cuando no hay red mediante el fallback chain de `ApplicationsViewModel`.
+Las dos pantallas nuevas funcionan sin internet. En `PaymentDocumentsScreen`, el texto siempre se guarda localmente aunque el backend no esté disponible, y los archivos quedan marcados para subirse cuando vuelva la conexión. En `ApplicationHistoryScreen`, el gráfico se muestra con los datos que ya estaban guardados en Room.
 
 ### ¿Cómo se hizo?
 
-**`PaymentDocumentsScreen` — EVC (pendingUploadRut/pendingUploadCedula)**
-- Coroutine 1 captura `IOException` → en vez de fallar, escribe `pendingUploadRut = true` en Room
-- Texto (Daviplata, teléfono) siempre se guarda en Room independientemente de la red
-- Banner WifiOff visible: "Sin conexión — el texto se guardó. Los archivos se subirán cuando haya red."
-- Logcat tag: `GOATLY_EVC`
+**`PaymentDocumentsScreen` — qué pasa sin internet**
+- La tarea de subida de archivos captura el error de red (`IOException`) en vez de crashear — cuando eso pasa, marca `pendingUploadRut = true` en la base de datos local
+- El texto (Daviplata, teléfono) siempre se guarda en Room sin importar si hay red o no
+- El usuario ve un banner amarillo que le dice: "Sin conexión — el texto se guardó. Los archivos se subirán cuando haya red."
+- Tag en Logcat: `GOATLY_EVC`
 
-**`ApplicationHistoryScreen` — EVC (Room fallback via ApplicationsViewModel)**
-- `ApplicationsViewModel.isOffline` detecta falta de red
-- Sirve datos desde `_allApplicationsCache` (memoria) o `ApplicationDao` (Room)
-- Banner WifiOff visible: "Sin conexión — mostrando datos guardados"
-- Logcat tag: `GOATLY_EVC`
+**`ApplicationHistoryScreen` — qué pasa sin internet**
+- `ApplicationsViewModel` detecta que no hay red y activa el flag `isOffline`
+- La pantalla muestra los datos que Room tiene guardados de la última sesión con internet
+- El usuario ve un banner amarillo con "Sin conexión — mostrando datos guardados"
+- Tag en Logcat: `GOATLY_EVC`
 
 ### Código — buscar en Android Studio
 
@@ -258,25 +259,27 @@ Coroutine 1 — RUT upload PENDING (no network)
 Coroutine 1 — cedula upload PENDING (no network)
 ```
 
-2. Verificar que el banner amarillo aparece con el mensaje de EVC
-3. Verificar que los campos de texto persisten (Room funcionó aunque el upload falló)
-4. Apagar internet, abrir `ApplicationHistoryScreen` — debe mostrar el bar chart con datos de Room y el banner WifiOff
+2. Verificar que el banner amarillo aparece con el mensaje correcto
+3. Verificar que los campos de texto siguen ahí — Room los guardó aunque el upload falló
+4. Apagar internet, abrir `ApplicationHistoryScreen` — el gráfico debe aparecer con datos de Room y el banner de sin conexión
 
-> **Vista protegida:** ambas pantallas tienen navegación y features offline reales, no solo un mensaje de error genérico en toda la app.
+> **Vista protegida:** las dos pantallas nuevas tienen navegación y funcionalidades reales sin internet — no es un mensaje de error que bloquea toda la app.
 
 ---
 
-## 5. Caching — PaymentInfoCache Singleton TTL 10 min
+## 5. Caching — memoria temporal para datos de pago
 
 ### ¿Qué se hizo?
-Se implementó `PaymentInfoCache` — un singleton en memoria con TTL de 10 minutos que evita releer Room en cada navegación a `PaymentDocumentsScreen`. Cadena de fallback: `PaymentInfoCache` (RAM) → Room (`payment_info`) → backend (`GET /users/me`).
+Se creó `PaymentInfoCache`, un objeto que guarda en memoria los datos de pago del estudiante por hasta 10 minutos. Cuando el usuario navega a `PaymentDocumentsScreen`, la app primero revisa si tiene los datos en memoria — si están y son recientes, los usa directamente sin tocar Room ni el backend.
 
 ### ¿Cómo se hizo?
-- Singleton `object PaymentInfoCache` con `cachedData: PaymentInfoEntity?` y `cachedAt: Long`
-- `get(userId)`: compara `userId` y verifica que `age < TTL_MS (10 min)` antes de devolver
-- `put(data)`: actualiza `cachedData` y `cachedAt`
-- `invalidate()`: limpia el cache cuando el usuario modifica sus datos
-- Hit/miss logueados con tag `GOATLY_LRU`
+- Es un singleton — un único objeto en memoria compartido en toda la app
+- Guarda el registro de pago junto con la hora en que se guardó
+- Al leer, verifica dos cosas: que el userId coincida con el usuario actual, y que no hayan pasado más de 10 minutos desde que se guardó
+- Cuando el usuario guarda cambios, el cache se invalida para forzar la recarga con los datos nuevos
+- Los hits y misses se registran en Logcat con el tag `GOATLY_LRU` para poder demostrar que funciona
+
+La cadena de fallback completa es: cache en RAM → Room → backend.
 
 ### Código — buscar en Android Studio
 
@@ -325,17 +328,17 @@ object PaymentInfoCache {
 1. Abrir `PaymentDocumentsScreen` por primera vez. Filtrar `GOATLY_LRU`:
 
 ```
-PaymentInfoCache MISS — expired age=...ms   (primera vez, cache vacío)
-PaymentInfoCache PUT — userId=X              (se llena después de cargar)
+PaymentInfoCache MISS — expired age=...ms   (primera vez, no hay nada en cache)
+PaymentInfoCache PUT — userId=X              (se guarda después de cargar los datos)
 ```
 
-2. Navegar fuera y volver a `PaymentDocumentsScreen` dentro de los 10 min. Filtrar `GOATLY_LRU`:
+2. Salir de la pantalla y volver dentro de los 10 minutos. Filtrar `GOATLY_LRU`:
 
 ```
-PaymentInfoCache HIT — age=XYZms userId=X   (sirve desde RAM, no toca Room)
+PaymentInfoCache HIT — age=XYZms userId=X   (carga desde memoria, no toca Room)
 ```
 
-3. Guardar cambios → cache se invalida. Filtrar `GOATLY_LRU`:
+3. Guardar cambios → el cache se borra. Filtrar `GOATLY_LRU`:
 
 ```
 PaymentInfoCache INVALIDATED
@@ -344,29 +347,29 @@ PaymentInfoCache PUT — userId=X
 
 ---
 
-## 6. Micro-optimización — applyFilters() en HomeViewModel
+## 6. Micro-optimización — evitar cálculos repetidos al filtrar ofertas
 
 ### ¿Qué se hizo?
-`HomeViewModel.applyFilters()` se llamaba manualmente en cada cambio de filtro, aunque los valores no hubieran cambiado. Tocar el mismo chip de categoría dos veces ejecutaba toda la lógica de filtrado (iterar todas las ofertas, aplicar fecha/categoría/distancia/ordenamiento) innecesariamente. Se reemplazó por `combine()` + `distinctUntilChanged()` para que el filtrado solo ocurra cuando los inputs realmente cambien.
+Antes, cada vez que el usuario tocaba un filtro de categoría en la pantalla de ofertas, la app recalculaba toda la lista de cero — aunque el filtro seleccionado fuera el mismo que ya estaba activo. Por ejemplo, tocar el mismo chip dos veces disparaba dos recálculos innecesarios. Se reemplazó esa lógica por una que solo recalcula cuando algo realmente cambió.
 
 ### Código — buscar en Android Studio
 
 **Buscar:** `Isabella — Sprint 4: Micro-optimization — combine + distinctUntilChanged`
 **Archivo:** `ui/home/HomeViewModel.kt`
 
-**ANTES:**
+**ANTES — recalcula siempre:**
 ```kotlin
 fun selectCategory(cat: String?) {
     _selectedCategory.value = cat
-    applyFilters() // called unconditionally — runs even if cat == _selectedCategory.value
+    applyFilters() // se llama aunque cat sea igual al valor anterior
 }
 ```
 
-**DESPUÉS:**
+**DESPUÉS — solo recalcula si algo cambió:**
 ```kotlin
 // Isabella — Sprint 4: Micro-optimization — combine + distinctUntilChanged
-// After: distinctUntilChanged() ensures applyFilters() only triggers
-// when inputs actually change — eliminating redundant recomputations
+// combine() agrupa los 4 inputs del filtro en un solo Flow
+// distinctUntilChanged() bloquea la ejecución si el valor combinado es idéntico al anterior
 init {
     viewModelScope.launch {
         combine(_allOffers, _selectedCategory, _distanceFilter, _showOnlyUpcoming) {
@@ -382,34 +385,34 @@ init {
 }
 
 fun selectCategory(cat: String?) {
-    // no manual applyFilters() call — distinctUntilChanged() handles it
+    // ya no llama applyFilters() directamente
+    // distinctUntilChanged() se encarga de decidir si debe recalcular o no
     _selectedCategory.value = cat
 }
 ```
 
 ### ¿Cómo demostrarlo?
-1. Mostrar screenshot del profiler BEFORE (orange blocks repetidos en cada tap del filtro)
-2. Mostrar screenshot del profiler AFTER (gaps más grandes, menos spikes)
-3. Explicar que `distinctUntilChanged()` suprime el `collect` cuando el valor combinado es idéntico al anterior
+1. Mostrar el screenshot del profiler BEFORE — hay bloques naranjas repetidos cada vez que se toca un filtro, incluso cuando el valor no cambió
+2. Mostrar el screenshot del profiler AFTER — hay menos bloques y más espacio vacío entre ellos porque `distinctUntilChanged()` bloquea los recálculos cuando el filtro es el mismo
 
 ---
 
 ## 7. RESUMEN
 
 ### BQ19
-> *Implementé BQ19 Type 2 — historial de estados de aplicaciones a lo largo del tiempo. Se visualiza en ApplicationHistoryScreen como un bar chart agrupado por fecha con 3 barras por día: inscripciones (amarillo), aceptadas (verde), rechazadas (rojo). Usa los datos de GET /applications/my que ya estaban disponibles en ApplicationsViewModel — sin nuevo endpoint backend.*
+> *Implementé BQ19 — historial de estados de aplicaciones a lo largo del tiempo. El estudiante ve un gráfico de barras agrupado por fecha con 3 barras por día: cuántas aplicaciones envió ese día, cuántas fueron aceptadas y cuántas rechazadas. Los datos vienen del endpoint GET /applications/my que ya existía — no necesité crear nada nuevo en el backend.*
 
 ### Multi-threading
-> *Usé dos async en Dispatchers.IO corriendo en paralelo en savePaymentDocuments(): Coroutine 1 sube RUT y cédula al backend via Supabase Storage, Coroutine 2 persiste Daviplata y teléfono en Room. withContext en Dispatchers.Main actualiza el StateFlow al terminar ambas. Categoría máxima Kotlin — tiempo total es max(t_upload, t_room) en vez de suma.*
+> *Al guardar en PaymentDocumentsScreen, dos tareas corren al mismo tiempo: una sube los archivos al backend y otra escribe el texto en Room. Ninguna espera a la otra, entonces el tiempo total es el de la tarea más lenta. Cuando ambas terminan, el hilo principal actualiza lo que ve el usuario.*
 
 ### Local Storage
-> *Room con nueva tabla payment_info en GoatlyDatabase v2, con migración MIGRATION_1_2. PaymentInfoDao con insertOrReplace, getByUserId, updateRutUrl, markRutPending. El texto siempre se persiste en Room independientemente de la red.*
+> *Creé una nueva tabla en Room llamada payment_info para guardar los datos de pago entre sesiones. La base de datos pasó de versión 1 a 2 con una migración que agrega esa tabla sin tocar los datos existentes. El texto siempre se guarda localmente aunque no haya internet.*
 
 ### Eventual Connectivity
-> *PaymentDocumentsScreen: texto siempre en Room, archivos marcados PENDING_UPLOAD cuando hay IOException, banner WifiOff con mensaje específico. ApplicationHistoryScreen: sirve datos desde Room via ApplicationsViewModel cuando hay offline, sin bloquear la navegación.*
+> *PaymentDocumentsScreen: el texto siempre se guarda en Room, y los archivos quedan marcados como pendientes si no hay red. ApplicationHistoryScreen: muestra los datos de Room con un aviso de sin conexión. Las dos pantallas tienen funcionalidades reales offline — no es un error que bloquea la app.*
 
 ### Caching
-> *PaymentInfoCache singleton en memoria con TTL de 10 minutos y userId check. Parámetros: cachedData (Pair<PaymentInfoEntity, Long>), TTL_MS = 600000ms. Fallback chain: RAM → Room → backend. Hit/miss logueados con tag GOATLY_LRU.*
+> *PaymentInfoCache es un singleton en memoria que guarda los datos de pago por 10 minutos. Antes de tocar Room o el backend, la app revisa si tiene los datos recientes en memoria. Si el usuario cambia algo, el cache se invalida para que la próxima carga traiga los datos actualizados.*
 
 ---
 
@@ -417,8 +420,8 @@ fun selectCategory(cat: String?) {
 
 | Tag | Acción para mostrar | Qué demuestra |
 |-----|---------------------|---------------|
-| `GOATLY_MT` | Guardar en PaymentDocumentsScreen con internet | 2 async Dispatchers.IO en paralelo |
-| `GOATLY_EVC` | Guardar sin internet | PENDING_UPLOAD + texto siempre en Room |
-| `GOATLY_LRU` | Navegar a PaymentDocumentsScreen ida y vuelta | Cache HIT/MISS/PUT/INVALIDATED |
-| `GOATLY_BQ` | Abrir detalle de oferta | IO → Main del BQ12 (Sprint 3, sigue activo) |
-| `GOATLY_CAL` | Aplicar con toggle calendario | Estado sync / pending (Sprint 3, sigue activo) |
+| `GOATLY_MT` | Guardar en PaymentDocumentsScreen con internet | 2 tareas en paralelo en hilo de fondo |
+| `GOATLY_EVC` | Guardar sin internet | Archivos pendientes + texto siempre en Room |
+| `GOATLY_LRU` | Navegar a PaymentDocumentsScreen ida y vuelta | Cache hit, miss, put e invalidate |
+| `GOATLY_BQ` | Abrir detalle de oferta | BQ12 cargando GPA en hilo de fondo (Sprint 3, sigue activo) |
+| `GOATLY_CAL` | Aplicar con toggle calendario | Estado de sincronización del calendario (Sprint 3, sigue activo) |
